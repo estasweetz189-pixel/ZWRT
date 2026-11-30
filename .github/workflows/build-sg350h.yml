@@ -55,7 +55,7 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Configure (SG350H, no iptv/dae/mcfast/lxc)
+      - name: Configure (SG350H, all plugins except iptv/dae/mcfast/lxc)
         run: |
           set -euo pipefail
           cat > .config <<'EOF'
@@ -64,15 +64,41 @@ jobs:
           CONFIG_TARGET_zte_zx279133_DEVICE_star_sg350h=y
           EOF
           make defconfig
-          for s in PACKAGE_dae PACKAGE_mcfast PACKAGE_lxc PACKAGE_luci-app-lxc \
-                   PACKAGE_luci-app-zte-iptv PACKAGE_zte-iptv-omcproxy PACKAGE_zte-iptv-msd; do
-            ./scripts/config -d "$s" || true
-          done
+
+          # 仓库内置可选插件：除 iptv / dae / mcfast / lxc 外全要
+          # 注：本仓库 scripts/config 是目录，不能用 ./scripts/config，直接追加到 .config 再 defconfig
+          cat >> .config <<'EOF'
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
+          CONFIG_PACKAGE_luci-theme-aerowrt=y
+          EOF
+
+          # 明确排除
+          cat >> .config <<'EOF'
+          # CONFIG_PACKAGE_dae is not set
+          # CONFIG_PACKAGE_mcfast is not set
+          # CONFIG_PACKAGE_lxc is not set
+          # CONFIG_PACKAGE_luci-app-lxc is not set
+          # CONFIG_PACKAGE_luci-app-zte-iptv is not set
+          # CONFIG_PACKAGE_zte-iptv-omcproxy is not set
+          # CONFIG_PACKAGE_zte-iptv-msd is not set
+          EOF
+
           make defconfig
+
           echo "=== target ==="
           grep -E '^CONFIG_TARGET_zte' .config
           echo "=== device must be present ==="
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_star_sg350h=y' .config
+
+          echo "=== wanted plugins must be on ==="
+          miss=0
+          for s in luci-app-prism luci-app-flowproxy luci-app-fwupdate luci-theme-aerowrt; do
+            if grep -q "^CONFIG_PACKAGE_$s=y" .config; then echo "on : $s"; else echo "OFF: $s"; miss=1; fi
+          done
+          test "$miss" -eq 0
+
           echo "=== excluded plugins must be off ==="
           if grep -qE '^CONFIG_PACKAGE_(dae|mcfast|lxc|luci-app-lxc|luci-app-zte-iptv|zte-iptv-omcproxy|zte-iptv-msd)=y' .config; then
             echo "ERROR: an excluded package is still enabled"
@@ -127,6 +153,7 @@ jobs:
             设备: STAR SG350H (star_sg350h)
             源码: ${{ github.sha }}
             已排除插件: iptv / dae / mcfast / lxc
+            已包含插件: prism / flowproxy / fwupdate / aerowrt
           files: out/*
           draft: false
           prerelease: false
